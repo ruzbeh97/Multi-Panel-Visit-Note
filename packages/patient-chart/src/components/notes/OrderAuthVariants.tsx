@@ -572,36 +572,48 @@ export function AuthSelectionList({
 /* V3 — drag orders onto request cards                                        */
 /* -------------------------------------------------------------------------- */
 
-/** Adds an order to a request without dragging; lives on the request itself. */
+/** Adds one or more orders to a request; checks stay local until Add Selected. */
 function AddOrderMenu({
   label,
   candidates,
   requestOf,
-  onPick,
+  onAdd,
 }: {
   label: string;
   candidates: PickedOrder[];
   requestOf: (orderId: string) => AuthRequestView | undefined;
-  onPick: (orderId: string) => void;
+  onAdd: (orderIds: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const rootRef = useRef<HTMLDivElement>(null);
+
+  function close() {
+    setOpen(false);
+    setSelectedIds([]);
+  }
 
   useEffect(() => {
     if (!open) return;
     function onPointerDown(event: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) close();
     }
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
+
+  function toggle(orderId: string) {
+    setSelectedIds((current) =>
+      current.includes(orderId) ? current.filter((id) => id !== orderId) : [...current, orderId],
+    );
+  }
 
   return (
     <div ref={rootRef} className="relative shrink-0">
       <button
         type="button"
         disabled={candidates.length === 0}
-        onClick={() => setOpen((value) => !value)}
+        onClick={() => (open ? close() : setOpen(true))}
         aria-expanded={open}
         title={candidates.length === 0 ? "Every order is already in this request" : label}
         className="flex items-center gap-1 rounded-full border border-[#c4c4c4] px-3 py-1 font-body text-[13px] font-medium text-[#404040] hover:border-[#1132ee] hover:text-[#1132ee] disabled:border-[#ededed] disabled:text-[#b3b3b3] disabled:hover:border-[#ededed] disabled:hover:text-[#b3b3b3]"
@@ -610,26 +622,52 @@ function AddOrderMenu({
         {label}
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-20 mt-1 max-h-[260px] w-[320px] overflow-y-auto rounded-lg border border-[#e6e6e6] bg-white py-1 shadow-[0px_6px_16px_rgba(0,0,0,0.14)]">
-          {candidates.map((order) => {
-            const from = requestOf(order.id);
-            return (
-              <button
-                key={order.id}
-                type="button"
-                onClick={() => {
-                  onPick(order.id);
-                  setOpen(false);
-                }}
-                className="flex w-full flex-col items-start gap-0.5 px-3 py-1.5 text-left hover:bg-[#f4f4f4]"
-              >
-                <span className="w-full truncate font-body text-[13px] text-[#1a1a1a]">{order.title}</span>
-                <span className="font-body text-[12px] leading-[16px] text-[#8a8a8a]">
-                  {from ? `Currently in request ${from.number}` : "Not in a request yet"}
-                </span>
-              </button>
-            );
-          })}
+        <div className="absolute right-0 top-full z-20 mt-1 flex w-[488px] max-w-[min(488px,calc(100vw-48px))] flex-col overflow-hidden rounded-lg border border-[#e6e6e6] bg-white shadow-[0px_6px_16px_rgba(0,0,0,0.14)]">
+          <div className="max-h-[260px] overflow-y-auto py-2">
+            {candidates.map((order) => {
+              const from = requestOf(order.id);
+              const checked = selectedIds.includes(order.id);
+              return (
+                <button
+                  key={order.id}
+                  type="button"
+                  role="option"
+                  aria-selected={checked}
+                  onClick={() => toggle(order.id)}
+                  className="flex w-full items-start gap-3 px-4 py-2 text-left hover:bg-[#f7f8ff]"
+                >
+                  <span
+                    className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-[3px] border ${
+                      checked ? "border-[#1132ee] bg-[#1132ee] text-white" : "border-[#8a8a8a] bg-white"
+                    }`}
+                  >
+                    {checked && <Icon name="check" size={14} className="text-white" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-body text-[14px] leading-[20px] text-[#1a1a1a]">
+                      {order.title}
+                    </span>
+                    <span className="block font-body text-[12px] leading-[16px] text-[#6b6b6b]">
+                      {from
+                        ? `In authorization request ${from.number}`
+                        : "Not in authorization request"}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            disabled={selectedIds.length === 0}
+            onClick={() => {
+              onAdd(selectedIds);
+              close();
+            }}
+            className="flex h-12 w-full items-center justify-center border-t border-[#ededed] font-body text-[14px] font-medium text-[#1132ee] hover:bg-[#f7f8ff] disabled:text-[#b3b3b3] disabled:hover:bg-transparent"
+          >
+            Add Selected ({selectedIds.length})
+          </button>
         </div>
       )}
     </div>
@@ -912,7 +950,7 @@ export function AuthBundleBoard({
                       label="Add order"
                       candidates={orders.filter((entry) => !memberIds.includes(entry.id))}
                       requestOf={requestOf}
-                      onPick={(orderId) => handlers.onGroupOrders([...memberIds, orderId])}
+                      onAdd={(orderIds) => handlers.onGroupOrders([...memberIds, ...orderIds])}
                     />
                   )}
                   <SubmitRequestButton request={request} handlers={handlers} />
@@ -965,7 +1003,7 @@ export function AuthBundleBoard({
                   return !existing || existing.orders.length > 1;
                 })}
                 requestOf={requestOf}
-                onPick={(orderId) => handlers.onGroupOrders([orderId])}
+                onAdd={(orderIds) => handlers.onGroupOrders(orderIds)}
               />
             </div>
           )}
