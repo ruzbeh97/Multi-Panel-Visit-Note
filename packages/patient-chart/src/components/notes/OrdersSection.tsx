@@ -5,6 +5,7 @@ import Section from "./Section";
 import { useNoteReadOnly } from "./readOnly";
 import OrderPickerModal, { type OrderDetailField, type OrderKind, type PickedOrder } from "./OrderPickerModal";
 import OrderDetailsForm from "./OrderDetailsForm";
+import { usePrototypeEdition } from "./prototypeEdition";
 import { CURRENT_VISIT_NOTE_ID, VISIT_NOTE_ORDERS } from "../../data/chart";
 import { useNoteStore, usePastNoteSource } from "./noteStore";
 import { useOptionalSnippetEffects } from "./snippets/SnippetEffectsContext";
@@ -197,6 +198,7 @@ function OrderRow({
   }) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const isP00 = usePrototypeEdition() === "P00";
 
   return (
     <div className="flex w-full items-start gap-2 py-3">
@@ -230,7 +232,7 @@ function OrderRow({
           </button>
 
           <div className="flex shrink-0 items-center gap-2">
-            {order.requiresAuthorization && (
+            {order.requiresAuthorization && !(isP00 && authGroupNumber) && (
               <span
                 className="flex size-6 items-center justify-center rounded-full bg-[#ececec] font-body text-[12px] font-medium text-[#5f5f5f]"
                 title={authGroupNumber ? `Authorization group ${authGroupNumber}` : "Requires authorization"}
@@ -246,6 +248,7 @@ function OrderRow({
                 className={`whitespace-nowrap rounded-md px-2 py-0.5 font-body text-[12px] font-medium leading-[18px] ${orderStatusChipClass(order.status)}`}
               >
                 {order.status === "Needs Auth" ? "Needs Authorization" : order.status}
+                {isP00 && authGroupNumber ? ` (${authGroupNumber})` : ""}
               </span>
             ) : null}
             <span
@@ -397,7 +400,7 @@ export default function OrdersSection() {
 
   // V2 and V3 move flagging and grouping out of the order form, so they drive the model
   // through these instead of the per-row callbacks V1 uses.
-  const authHandlers = createOrderAuthHandlers(setOrders, readOnly);
+  const authHandlers = createOrderAuthHandlers(setOrders, readOnly, visitId);
 
   return (
     <Section
@@ -433,7 +436,7 @@ export default function OrdersSection() {
                       ids,
                     );
                     const next = withSentToRecipient(requested, ids);
-                    publishAuthorizations(next);
+                    publishAuthorizations(next, visitId);
                     return next;
                   })
                 }
@@ -468,7 +471,7 @@ export default function OrdersSection() {
               onRequestAuthorization={() =>
                 setOrders((current) => {
                   const next = withRequestedAuthorization(current, linkedOrderIds(current, order.id));
-                  publishAuthorizations(next);
+                  publishAuthorizations(next, visitId);
                   return next;
                 })
               }
@@ -489,7 +492,7 @@ export default function OrdersSection() {
                 setOrders((current) => {
                   const next = withLinkedAssignee(current, order.id, assignee || "Unassigned");
                   if (next.some((entry) => entry.status !== "Draft")) {
-                    publishAuthorizations(next);
+                    publishAuthorizations(next, visitId);
                   }
                   return next;
                 })
@@ -498,7 +501,7 @@ export default function OrdersSection() {
                 setOrders((current) => {
                   const next = withLinkedInsurance(current, order.id, insurance);
                   if (next.some((entry) => entry.status !== "Draft")) {
-                    publishAuthorizations(next);
+                    publishAuthorizations(next, visitId);
                   }
                   return next;
                 })
@@ -507,7 +510,7 @@ export default function OrdersSection() {
                 setOrders((current) => {
                   const next = withLinkedAuthDetails(current, order.id, patch);
                   if (next.some((entry) => entry.status !== "Draft")) {
-                    publishAuthorizations(next);
+                    publishAuthorizations(next, visitId);
                   }
                   return next;
                 })

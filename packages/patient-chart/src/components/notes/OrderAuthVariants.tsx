@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import Icon from "../Icon";
+import { usePrototypeEdition } from "./prototypeEdition";
 import OrderDetailsForm, {
   ASSIGNEE_OPTIONS,
   AuthActivityTimeline,
@@ -100,11 +101,15 @@ export function useAuthUxVersion(): [AuthUxVersion, (version: AuthUxVersion) => 
 type OrdersUpdater = (update: (orders: PickedOrder[]) => PickedOrder[]) => void;
 
 /** Wires the grouping variants to an order list, used by the note and the order set drawer. */
-export function createOrderAuthHandlers(setOrders: OrdersUpdater, readOnly = false): OrderAuthHandlers {
+export function createOrderAuthHandlers(
+  setOrders: OrdersUpdater,
+  readOnly = false,
+  visitNoteId?: string,
+): OrderAuthHandlers {
   // Regrouping or editing after a submission has to reach the tracker, which keys its rows
   // by authorization group.
   const republish = (next: PickedOrder[]) => {
-    if (next.some((entry) => entry.status !== "Draft")) publishAuthorizations(next);
+    if (next.some((entry) => entry.status !== "Draft")) publishAuthorizations(next, visitNoteId);
     return next;
   };
 
@@ -114,7 +119,7 @@ export function createOrderAuthHandlers(setOrders: OrdersUpdater, readOnly = fal
     onRequestAuthorization: (orderId) =>
       setOrders((current) => {
         const next = withRequestedAuthorization(current, linkedOrderIds(current, orderId));
-        publishAuthorizations(next);
+        publishAuthorizations(next, visitNoteId);
         return next;
       }),
     onSendToRecipient: (orderId) => setOrders((current) => withSentToRecipient(current, [orderId])),
@@ -189,14 +194,16 @@ function DeliveryChip({ order }: { order: PickedOrder }) {
   );
 }
 
-function AuthStateChip({ status }: { status: string }) {
+function AuthStateChip({ status, requestNumber }: { status: string; requestNumber?: number }) {
+  const label = status === "Needs Auth" || status === "Draft" ? "Needs Authorization" : status;
   return (
     <span
       className={`whitespace-nowrap rounded-md px-2 py-0.5 font-body text-[12px] font-medium leading-[18px] ${orderStatusChipClass(
-        status,
+        label,
       )}`}
     >
-      {status === "Needs Auth" ? "Needs Authorization" : status}
+      {label}
+      {requestNumber ? ` (${requestNumber})` : ""}
     </span>
   );
 }
@@ -658,6 +665,7 @@ function RequestAuthDetails({
   // Payer and owner are written to the whole group, so the first order speaks for the request.
   const primary = request.orders[0];
   const timeline = useAuthTimeline(primary);
+  const hideTrackerAuthFields = usePrototypeEdition() === "P00";
   const insuranceOptions =
     primary.insurance && !INSURANCE_OPTIONS.includes(primary.insurance)
       ? [...INSURANCE_OPTIONS, primary.insurance]
@@ -695,23 +703,31 @@ function RequestAuthDetails({
             onChange={(value) => handlers.onAssignedToChange(primary.id, value)}
           />
         </AuthField>
-        <AuthField label="Authorization Number">
-          <TrackerValue value={primary.authNumber} />
-        </AuthField>
-        <AuthField label="Tracker state">
-          <TrackerValue value={primary.status === "Draft" ? "" : primary.status} />
-        </AuthField>
-        <AuthField label="Start Date">
-          <TrackerValue value={primary.startDate} />
-        </AuthField>
-        <AuthField label="End Date">
-          <TrackerValue value={primary.endDate} />
-        </AuthField>
+        {hideTrackerAuthFields ? null : (
+          <>
+            <AuthField label="Authorization Number">
+              <TrackerValue value={primary.authNumber} />
+            </AuthField>
+            <AuthField label="Tracker state">
+              <TrackerValue value={primary.status === "Draft" ? "" : primary.status} />
+            </AuthField>
+            <AuthField label="Start Date">
+              <TrackerValue value={primary.startDate} />
+            </AuthField>
+            <AuthField label="End Date">
+              <TrackerValue value={primary.endDate} />
+            </AuthField>
+          </>
+        )}
       </div>
-      <AuthField label="Authorization Notes">
-        <TrackerValue value={primary.authNotes} />
-      </AuthField>
-      <AuthActivityTimeline entries={timeline} />
+      {hideTrackerAuthFields ? null : (
+        <>
+          <AuthField label="Authorization Notes">
+            <TrackerValue value={primary.authNotes} />
+          </AuthField>
+          <AuthActivityTimeline entries={timeline} />
+        </>
+      )}
     </div>
   );
 }
@@ -737,6 +753,7 @@ function RequestMemberRow({
       <span className="min-w-0 flex-1 truncate font-body text-[13px] font-medium leading-[20px] text-[#1a1a1a]">
         {order.title}
       </span>
+      <DeliveryChip order={order} />
       {!handlers.readOnly && (
         <button
           type="button"
@@ -816,7 +833,6 @@ export function AuthBundleBoard({
       <div className="flex w-full flex-col items-start">
         {orders.map((order) => {
           const request = requestByOrderId.get(order.id);
-          const tone = request ? authGroupTone(request.number) : null;
           return (
             <div
               key={order.id}
@@ -842,14 +858,8 @@ export function AuthBundleBoard({
                   )
                 }
                 authControl={
-                  request && tone ? (
-                    <span
-                      className="flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 font-body text-[12px] font-medium leading-[18px]"
-                      style={{ background: tone.wash, color: tone.accent }}
-                    >
-                      <span className="size-2 rounded-full" style={{ background: tone.accent }} />
-                      Request {request.number}
-                    </span>
+                  request ? (
+                    <AuthStateChip status={request.status} requestNumber={request.number} />
                   ) : undefined
                 }
               />

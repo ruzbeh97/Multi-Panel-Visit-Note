@@ -2,12 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "../Icon";
 import { useNoteReadOnly } from "./readOnly";
+import { usePrototypeEdition } from "./prototypeEdition";
 import type { OrderDetailField, PickedOrder } from "./OrderPickerModal";
 
 const LABEL = "w-[168px] shrink-0 pt-1.5 font-body text-[13px] leading-[18px] text-[#8a8a8a]";
 const NESTED_LABEL = "w-[168px] shrink-0 pt-1.5 pl-5 font-body text-[13px] leading-[18px] text-[#8a8a8a]";
 const VALUE = "min-w-0 flex-1 font-body text-[14px] leading-[22px] text-[#1a1a1a] outline-none placeholder:text-[#b3b3b3] bg-transparent disabled:text-[#808080]";
 const ROW = "flex w-full items-start gap-6 py-2";
+const NESTED_ROW = "flex w-full items-start gap-6 py-1";
 const ASSOCIATE_ORDERS_TOOLTIP =
   "Select other orders on this visit to include on the same authorization request. They will share one row in the Prior Auth Tracker.";
 const INSURANCE_TOOLTIP =
@@ -932,6 +934,7 @@ export default function OrderDetailsForm({
   const readOnly = useNoteReadOnly();
   const coded = codedValue(order);
   const authTimeline = useAuthTimeline(order);
+  const isP00 = usePrototypeEdition() === "P00";
   const [authSectionOpen, setAuthSectionOpen] = useState(order.requiresAuthorization);
   const savedValue = (label: string) =>
     order.authDetailFields?.find((field) => field.label === label)?.value ?? "";
@@ -1417,7 +1420,86 @@ export default function OrderDetailsForm({
         </div>
       </div>
 
-      {authGrouping === "hidden" ? null : (
+      {authGrouping === "hidden" ? null : isP00 && authGrouping === "inline" ? (
+      <>
+      <div className={ROW}>
+        <span className={LABEL}>Submit An Authorization Request</span>
+        <label className="flex items-center pt-0.5">
+          <input
+            type="checkbox"
+            aria-label="Submit an authorization request"
+            checked={order.requiresAuthorization}
+            disabled={readOnly}
+            onChange={(event) => onRequiresAuthorizationChange(event.target.checked)}
+            className="size-4 accent-[#1132ee]"
+          />
+        </label>
+      </div>
+      {order.requiresAuthorization ? (
+        <div className="relative flex w-full flex-col">
+          <div aria-hidden className="absolute bottom-2 left-[7px] top-2 w-px bg-[#d0d0d0]" />
+          <div className={NESTED_ROW}>
+            <span className={NESTED_LABEL}>Add Orders</span>
+            <div className="flex min-w-0 flex-1 items-start pt-0.5">
+              <MultiSelectDropdown
+                selectedIds={associatedIds}
+                placeholder={
+                  relatedOrders.length === 0
+                    ? "No other orders on this visit"
+                    : "Add orders to this authorization request"
+                }
+                options={relatedOrders.map((entry) => ({
+                  id: entry.id,
+                  label: `${entry.title} · Created on ${entry.createdAt}`,
+                }))}
+                disabled={readOnly || relatedOrders.length === 0}
+                muted={relatedOrders.length === 0}
+                onChange={onAssociateOrder}
+              />
+            </div>
+          </div>
+          <div className={NESTED_ROW}>
+            <span className={NESTED_LABEL}>Insurance</span>
+            <Dropdown
+              value={order.insurance || "Priority Health"}
+              placeholder="Select insurance"
+              options={
+                order.insurance && !INSURANCE_OPTIONS.includes(order.insurance)
+                  ? [...INSURANCE_OPTIONS, order.insurance]
+                  : INSURANCE_OPTIONS
+              }
+              disabled={readOnly}
+              compact
+              onChange={onInsuranceChange}
+            />
+          </div>
+          <div className={NESTED_ROW}>
+            <span className={NESTED_LABEL}>Assign To</span>
+            <Dropdown
+              value={order.assignedTo && order.assignedTo !== "Unassigned" ? order.assignedTo : ""}
+              placeholder="Assign this authorization request to"
+              options={ASSIGNEE_OPTIONS}
+              disabled={readOnly}
+              compact
+              onChange={onAssignedToChange}
+            />
+          </div>
+          {!readOnly && (
+            <div className={NESTED_ROW}>
+              <span className={NESTED_LABEL}>Send Request</span>
+              <button
+                type="button"
+                onClick={onRequestAuthorization}
+                className="pt-1 font-body text-[13px] font-medium text-[#1132ee] hover:underline"
+              >
+                Request Authorization
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
+      </>
+      ) : (
       <>
       <div className={ROW}>
         <button
@@ -1510,54 +1592,58 @@ export default function OrderDetailsForm({
               onChange={onAssignedToChange}
             />
           </div>
-          <div className={ROW}>
-            <NestedLabel tooltip={AUTH_NUMBER_TOOLTIP}>Authorization Number</NestedLabel>
-            <input
-              value={order.authNumber ?? ""}
-              disabled
-              readOnly
-              placeholder="Authorization Number"
-              className={VALUE}
-            />
-          </div>
-          <div className={ROW}>
-            <NestedLabel tooltip={START_DATE_TOOLTIP}>Start Date</NestedLabel>
-            <span className="flex min-w-0 flex-1 items-center gap-2">
-              <Icon name="calendar_today" size={16} className="shrink-0 text-[#b3b3b3]" />
-              <input
-                value={order.startDate ?? ""}
-                disabled
-                readOnly
-                placeholder="MM/DD/YYYY"
-                className={VALUE}
-              />
-            </span>
-          </div>
-          <div className={ROW}>
-            <NestedLabel tooltip={END_DATE_TOOLTIP}>End Date</NestedLabel>
-            <span className="flex min-w-0 flex-1 items-center gap-2">
-              <Icon name="calendar_today" size={16} className="shrink-0 text-[#b3b3b3]" />
-              <input
-                value={order.endDate ?? ""}
-                disabled
-                readOnly
-                placeholder="MM/DD/YYYY"
-                className={VALUE}
-              />
-            </span>
-          </div>
-          <div className={ROW}>
-            <NestedLabel tooltip={AUTH_NOTES_TOOLTIP}>Authorization Notes</NestedLabel>
-            <textarea
-              value={order.authNotes ?? ""}
-              disabled
-              readOnly
-              placeholder="Authorization Notes"
-              rows={2}
-              className={`${VALUE} resize-none`}
-            />
-          </div>
-          <AuthActivityTimeline entries={authTimeline} />
+          {isP00 ? null : (
+            <>
+              <div className={ROW}>
+                <NestedLabel tooltip={AUTH_NUMBER_TOOLTIP}>Authorization Number</NestedLabel>
+                <input
+                  value={order.authNumber ?? ""}
+                  disabled
+                  readOnly
+                  placeholder="Authorization Number"
+                  className={VALUE}
+                />
+              </div>
+              <div className={ROW}>
+                <NestedLabel tooltip={START_DATE_TOOLTIP}>Start Date</NestedLabel>
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <Icon name="calendar_today" size={16} className="shrink-0 text-[#b3b3b3]" />
+                  <input
+                    value={order.startDate ?? ""}
+                    disabled
+                    readOnly
+                    placeholder="MM/DD/YYYY"
+                    className={VALUE}
+                  />
+                </span>
+              </div>
+              <div className={ROW}>
+                <NestedLabel tooltip={END_DATE_TOOLTIP}>End Date</NestedLabel>
+                <span className="flex min-w-0 flex-1 items-center gap-2">
+                  <Icon name="calendar_today" size={16} className="shrink-0 text-[#b3b3b3]" />
+                  <input
+                    value={order.endDate ?? ""}
+                    disabled
+                    readOnly
+                    placeholder="MM/DD/YYYY"
+                    className={VALUE}
+                  />
+                </span>
+              </div>
+              <div className={ROW}>
+                <NestedLabel tooltip={AUTH_NOTES_TOOLTIP}>Authorization Notes</NestedLabel>
+                <textarea
+                  value={order.authNotes ?? ""}
+                  disabled
+                  readOnly
+                  placeholder="Authorization Notes"
+                  rows={2}
+                  className={`${VALUE} resize-none`}
+                />
+              </div>
+              <AuthActivityTimeline entries={authTimeline} />
+            </>
+          )}
         </>
       ) : null}
       </>
@@ -1567,7 +1653,7 @@ export default function OrderDetailsForm({
         <span className="font-body text-[12px] text-[#8a8a8a]">Created by Ruzbeh Irani</span>
         {!readOnly && (
           <div className="flex items-center gap-4">
-            {order.requiresAuthorization && authGrouping !== "hidden" && (
+            {order.requiresAuthorization && authGrouping !== "hidden" && !(isP00 && authGrouping === "inline") && (
               <button
                 type="button"
                 onClick={onRequestAuthorization}

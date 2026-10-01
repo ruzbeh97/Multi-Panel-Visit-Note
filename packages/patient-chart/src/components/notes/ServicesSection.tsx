@@ -3,6 +3,7 @@ import Icon from "../Icon";
 import { headingId } from "./Section";
 import { useNoteReadOnly } from "./readOnly";
 import { useNoteStore } from "./noteStore";
+import { loadVisitServices, syncVisitServiceUnits, type StoredService } from "./visitAuthorization";
 import { useOptionalSnippetEffects } from "./snippets/SnippetEffectsContext";
 import type { SnippetServiceLine } from "./snippets/adapters";
 
@@ -533,17 +534,31 @@ function ServiceLine({
   );
 }
 
+function servicesForVisit(visitId: string, blankVisit: boolean): ServiceRow[] {
+  const stored = loadVisitServices(visitId);
+  if (stored) return stored;
+  return blankVisit ? [] : INITIAL_SERVICES;
+}
+
 export default function ServicesSection() {
   const readOnly = useNoteReadOnly();
-  const { blankVisit } = useNoteStore();
+  const { visitId, blankVisit } = useNoteStore();
   const snippetEffects = useOptionalSnippetEffects();
   const [open, setOpen] = useState(true);
-  const [services, setServices] = useState<ServiceRow[]>(() => (blankVisit ? [] : INITIAL_SERVICES));
+  const [services, setServices] = useState<ServiceRow[]>(() => servicesForVisit(visitId, blankVisit));
+
+  const commitServices = (update: ServiceRow[] | ((current: ServiceRow[]) => ServiceRow[])) => {
+    setServices((current) => {
+      const next = typeof update === "function" ? update(current) : update;
+      if (!readOnly) syncVisitServiceUnits(visitId, next as StoredService[]);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (readOnly || !snippetEffects) return;
     snippetEffects.registerServicesHandler((incoming: SnippetServiceLine[]) => {
-      setServices((current) => {
+      commitServices((current) => {
         const existing = new Set(current.map((service) => service.code.toLowerCase()));
         const added = incoming.filter((service) => {
           if (existing.has(service.code.toLowerCase())) return false;
@@ -560,7 +575,7 @@ export default function ServicesSection() {
   const hcpcs = services.filter((service) => service.kind === "hcpcs");
 
   const patchService = (id: string, patch: Partial<ServiceRow>) => {
-    setServices((current) => current.map((service) => (service.id === id ? { ...service, ...patch } : service)));
+    commitServices((current) => current.map((service) => (service.id === id ? { ...service, ...patch } : service)));
   };
 
   const applyAllIcd = () => {
@@ -571,12 +586,12 @@ export default function ServicesSection() {
       }
     }
     if (combined.length === 0) return;
-    setServices((current) => current.map((service) => ({ ...service, icd10: [...combined] })));
+    commitServices((current) => current.map((service) => ({ ...service, icd10: [...combined] })));
   };
 
   const addServices = (items: CatalogItem[]) => {
     const defaultIcd = services[0]?.icd10[0] || "M25.551";
-    setServices((current) => [
+    commitServices((current) => [
       ...current,
       ...items.map((item, index) => ({
         id: `svc-${item.id}-${Date.now()}-${index}`,
@@ -615,7 +630,7 @@ export default function ServicesSection() {
         </button>
         {!readOnly ? (
           <div className="flex shrink-0 items-center gap-4">
-            <HeaderAction icon="playlist_remove" label="Clear All" onClick={() => setServices([])} />
+            <HeaderAction icon="playlist_remove" label="Clear All" onClick={() => commitServices([])} />
             <HeaderAction icon="playlist_add" label="Apply All ICD To All Services" onClick={applyAllIcd} />
             <AddServicesPicker onAdd={addServices} />
           </div>
@@ -634,7 +649,7 @@ export default function ServicesSection() {
                   showColumnLabels={index === 0}
                   readOnly={readOnly}
                   onChange={(patch) => patchService(service.id, patch)}
-                  onRemove={() => setServices((current) => current.filter((entry) => entry.id !== service.id))}
+                  onRemove={() => commitServices((current) => current.filter((entry) => entry.id !== service.id))}
                 />
               ))}
             </div>
@@ -650,7 +665,7 @@ export default function ServicesSection() {
                   showColumnLabels={index === 0}
                   readOnly={readOnly}
                   onChange={(patch) => patchService(service.id, patch)}
-                  onRemove={() => setServices((current) => current.filter((entry) => entry.id !== service.id))}
+                  onRemove={() => commitServices((current) => current.filter((entry) => entry.id !== service.id))}
                 />
               ))}
             </div>

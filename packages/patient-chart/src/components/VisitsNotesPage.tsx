@@ -1,6 +1,7 @@
 import { useState } from "react";
 import Icon from "./Icon";
 import NewAppointmentDrawer, { type NewAppointmentValues } from "./NewAppointmentDrawer";
+import { linkVisitAuthorization, seedVisitServices } from "./notes/visitAuthorization";
 import { ENCOUNTERS, PATIENT, type Encounter } from "../data/chart";
 
 type VisitsNotesPageProps = {
@@ -131,8 +132,13 @@ export default function VisitsNotesPage({
   function bookVisit(values: NewAppointmentValues) {
     const when = formatBookedVisitDate(values.date);
     const template = VISITS[0];
+    const id = `booked-visit-${Date.now()}`;
+    if (values.preCertification) {
+      linkVisitAuthorization(id, values.preCertification, "Scheduled");
+      seedVisitServices(id, values.preCertification);
+    }
     const row: VisitRow = {
-      id: `booked-visit-${Date.now()}`,
+      id,
       date: when.date,
       // The drawer captures a range, while the table shows the start of the visit.
       time: values.time.split(/\s*[–—-]\s*/)[0]?.toUpperCase() || when.time,
@@ -295,7 +301,7 @@ export default function VisitsNotesPage({
           <span className="font-body text-[11px] text-[#303030]">25</span>
           <Icon name="arrow_drop_down" size={15} className="text-[#666]" />
         </button>
-        <span className="font-body text-[11px] text-[#666]">1–{VISITS.length} of {VISITS.length}</span>
+        <span className="font-body text-[11px] text-[#666]">1–{visits.length} of {visits.length}</span>
         <Icon name="chevron_left" size={16} className="text-[#b8b8b8]" />
         <Icon name="chevron_right" size={16} className="text-[#b8b8b8]" />
       </div>

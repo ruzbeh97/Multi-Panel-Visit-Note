@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import Icon from "./Icon";
 import OrderDetailsForm from "./notes/OrderDetailsForm";
+import { usePrototypeEdition } from "./notes/prototypeEdition";
 import OrderPickerModal, {
   type OrderDetailField,
   type PickedOrder,
@@ -54,6 +55,7 @@ function DrawerOrderRow({
   onRemove: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const isP00 = usePrototypeEdition() === "P00";
   const delivery = deliveryStatus(order);
 
   return (
@@ -79,7 +81,7 @@ function DrawerOrderRow({
             />
           </button>
           <div className="flex shrink-0 items-center gap-2">
-            {order.requiresAuthorization && (
+            {order.requiresAuthorization && !(isP00 && order.authGroupNumber) && (
               <span
                 className="flex size-6 items-center justify-center rounded-full bg-[#ececec] font-body text-[12px] font-medium text-[#5f5f5f]"
                 title={
@@ -107,6 +109,7 @@ function DrawerOrderRow({
                 className={`whitespace-nowrap rounded-md px-2 py-0.5 font-body text-[12px] font-medium leading-4.5 ${orderStatusChipClass(order.status)}`}
               >
                 {order.status === "Needs Auth" ? "Needs Authorization" : order.status}
+                {isP00 && order.authGroupNumber ? ` (${order.authGroupNumber})` : ""}
               </span>
             ) : null}
             <span

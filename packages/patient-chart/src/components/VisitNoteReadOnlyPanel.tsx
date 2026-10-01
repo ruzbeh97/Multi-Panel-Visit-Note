@@ -8,32 +8,63 @@ import AssessmentSection from "./notes/AssessmentSection";
 import PlanSection from "./notes/PlanSection";
 import OrdersSection from "./notes/OrdersSection";
 import BillingDetailsSection from "./notes/BillingDetailsSection";
-import { PAST_NOTES } from "../data/chart";
+import { CURRENT_VISIT_NOTE_ID, PAST_NOTES, VISIT_NOTE_OPTIONS } from "../data/chart";
+import { findVisitNoteIdForOrders } from "./notes/orderAuthorization";
 
-function noteLabel(note: (typeof PAST_NOTES)[number]) {
-  return `${note.caseName} | ${note.visitType} | ${note.provider} ${note.date} ${note.time}`;
+function noteLabel(note: { caseName: string; visitType: string; provider: string; date: string; time: string }) {
+  return [note.caseName, note.visitType, [note.provider, note.date, note.time].filter(Boolean).join(" ")]
+    .filter(Boolean)
+    .join(" | ");
 }
 
-function noteMeta(note: (typeof PAST_NOTES)[number]) {
-  return `${note.caseName} · ${note.visitType} · ${note.provider} · ${note.date} · ${note.time}`;
+function noteMeta(note: { caseName: string; visitType: string; provider: string; date: string; time: string }) {
+  return [note.caseName, note.visitType, note.provider, note.date, note.time].filter(Boolean).join(" · ");
 }
 
 export type VisitNoteReadOnlyPanelProps = {
-  /** Preselects a note; defaults to the most recent visit. */
+  /** The visit the order was placed on. Defaults to the note being written today. */
   noteId?: string;
+  /** Used to find that visit when the authorization did not record it. */
+  orderIds?: string[];
 };
+
+type NoteOption = (typeof VISIT_NOTE_OPTIONS)[number];
+
+function noteChoices(noteId?: string): NoteOption[] {
+  if (!noteId || VISIT_NOTE_OPTIONS.some((note) => note.id === noteId)) return VISIT_NOTE_OPTIONS;
+  return [
+    {
+      id: noteId,
+      caseName: "Visit",
+      title: "Visit note",
+      provider: "",
+      visitType: "Visit",
+      date: "",
+      time: "",
+    },
+    ...VISIT_NOTE_OPTIONS,
+  ];
+}
 
 /**
  * Read-only visit note for hosts that only need the note body — no panel chrome
  * and no carry-forward controls, since there is no editable note to import into.
  */
-export default function VisitNoteReadOnlyPanel({ noteId }: VisitNoteReadOnlyPanelProps) {
-  const [selectedId, setSelectedId] = useState(noteId ?? PAST_NOTES[0].id);
+export default function VisitNoteReadOnlyPanel({ noteId, orderIds }: VisitNoteReadOnlyPanelProps) {
+  const resolvedId = noteId ?? findVisitNoteIdForOrders(orderIds ?? []) ?? CURRENT_VISIT_NOTE_ID;
+  const options = noteChoices(resolvedId);
+  const [selectedId, setSelectedId] = useState(resolvedId);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const selected = PAST_NOTES.find((note) => note.id === selectedId) ?? PAST_NOTES[0];
+  useEffect(() => {
+    setSelectedId(resolvedId);
+  }, [resolvedId]);
+
+  const selected = options.find((note) => note.id === selectedId) ?? options[0];
+  // Signed encounters keep their own chart. Today's note and booked visits use the live note.
+  const signedPastNote = selected.id !== CURRENT_VISIT_NOTE_ID && PAST_NOTES.some((note) => note.id === selected.id);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -87,7 +118,7 @@ export default function VisitNoteReadOnlyPanel({ noteId }: VisitNoteReadOnlyPane
               aria-label="Visit notes"
               className="scrollbar-thin absolute left-0 top-[calc(100%+4px)] z-30 flex max-h-[320px] w-full flex-col overflow-y-auto rounded-xl border border-[#e6e6e6] bg-white py-2 shadow-[0px_12px_32px_rgba(0,0,0,0.14)]"
             >
-              {PAST_NOTES.map((note) => {
+              {options.map((note) => {
                 const active = note.id === selected.id;
                 return (
                   <button
@@ -124,9 +155,14 @@ export default function VisitNoteReadOnlyPanel({ noteId }: VisitNoteReadOnlyPane
         data-note-scroll
         className="scrollbar-thin flex min-h-0 w-full flex-1 flex-col items-start overflow-y-auto px-4 pb-10"
       >
-        <NoteStoreProvider>
+        <NoteStoreProvider
+          activeVisit={{
+            id: selected.id,
+            blank: !VISIT_NOTE_OPTIONS.some((note) => note.id === selected.id),
+          }}
+        >
           <NoteReadOnlyProvider>
-            <PastNoteSourceProvider noteId={selected.id}>
+            <PastNoteSourceProvider noteId={signedPastNote ? selected.id : CURRENT_VISIT_NOTE_ID}>
               <div className="flex w-full flex-col items-start gap-10">
                 <SubjectiveSection />
                 <ObjectiveSection />

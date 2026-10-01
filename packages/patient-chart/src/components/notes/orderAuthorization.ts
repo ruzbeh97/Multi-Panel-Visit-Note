@@ -310,13 +310,34 @@ export function withSentToRecipient(orders: PickedOrder[], ids: string[]) {
   );
 }
 
-export function publishAuthorizations(orders: PickedOrder[]) {
+export function publishAuthorizations(orders: PickedOrder[], visitNoteId?: string) {
   const submitted = orders.filter((order) => order.status !== "Draft");
   window.dispatchEvent(
     new CustomEvent(ORDER_AUTHORIZATIONS_EVENT, {
-      detail: { source: "visit-note", groups: authorizationGroups(submitted) },
+      detail: { source: "visit-note", visitNoteId, groups: authorizationGroups(submitted) },
     }),
   );
+}
+
+/** The visit whose stored orders include any of these ids, if one is still on this device. */
+export function findVisitNoteIdForOrders(orderIds: string[]): string | null {
+  const wanted = new Set(orderIds.filter(Boolean));
+  if (wanted.size === 0) return null;
+  try {
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (!key?.startsWith(ORDERS_STORAGE_KEY)) continue;
+      const raw = window.localStorage.getItem(key);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (!Array.isArray(parsed)) continue;
+      const matches = parsed.some((order: { id?: string }) => order?.id && wanted.has(order.id));
+      if (!matches) continue;
+      return key === ORDERS_STORAGE_KEY ? DEFAULT_NOTE_VISIT_ID : key.slice(ORDERS_STORAGE_KEY.length + 1);
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 export function orderStatusChipClass(status: string) {

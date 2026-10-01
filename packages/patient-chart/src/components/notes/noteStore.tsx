@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { CURRENT_VISIT, PREVIOUS_VISIT, pastVisitNote, type PastVisitNoteContent } from "../../data/chart";
 
 // "blend" is treated like an overwrite here since there is no real AI merge in the prototype.
@@ -50,6 +50,31 @@ export type EditableNote = {
 };
 
 export const DEFAULT_NOTE_VISIT_ID = "acl-followup-14wk";
+
+const NOTE_CONTENT_PREFIX = "patient-chart:visit-note:";
+
+function noteContentKey(visitId: string) {
+  return `${NOTE_CONTENT_PREFIX}${visitId}`;
+}
+
+function loadStoredNote(visitId: string, blank: boolean): EditableNote {
+  try {
+    const raw = window.localStorage.getItem(noteContentKey(visitId));
+    const parsed = raw ? (JSON.parse(raw) as EditableNote) : null;
+    if (parsed?.subjective && parsed.objective && parsed.assessment && parsed.plan) return parsed;
+  } catch {
+    // A missing or unreadable note falls back to the visit's starting content.
+  }
+  return blank ? emptyNote() : initialNote();
+}
+
+function storeNote(visitId: string, note: EditableNote) {
+  try {
+    window.localStorage.setItem(noteContentKey(visitId), JSON.stringify(note));
+  } catch {
+    // Storage can be unavailable in private browsing; the open note still works in memory.
+  }
+}
 
 function emptyNote(): EditableNote {
   return {
@@ -327,9 +352,12 @@ export function NoteStoreProvider({
   activeVisit?: { id: string; blank?: boolean };
 }) {
   const [visitId, setVisitId] = useState(activeVisit?.id ?? DEFAULT_NOTE_VISIT_ID);
-  const [notesByVisit, setNotesByVisit] = useState<Record<string, EditableNote>>({
-    [DEFAULT_NOTE_VISIT_ID]: initialNote(),
-  });
+  const [notesByVisit, setNotesByVisit] = useState<Record<string, EditableNote>>(() => ({
+    [activeVisit?.id ?? DEFAULT_NOTE_VISIT_ID]: loadStoredNote(
+      activeVisit?.id ?? DEFAULT_NOTE_VISIT_ID,
+      Boolean(activeVisit?.blank),
+    ),
+  }));
   const [blankByVisit, setBlankByVisit] = useState<Record<string, boolean>>({
     [DEFAULT_NOTE_VISIT_ID]: false,
   });
@@ -343,7 +371,7 @@ export function NoteStoreProvider({
   if (activeVisit && !notesByVisit[activeVisit.id]) {
     resolvedNotes = {
       ...notesByVisit,
-      [activeVisit.id]: activeVisit.blank ? emptyNote() : initialNote(),
+      [activeVisit.id]: loadStoredNote(activeVisit.id, Boolean(activeVisit.blank)),
     };
   }
   if (activeVisit && !(activeVisit.id in blankByVisit)) {
@@ -357,6 +385,10 @@ export function NoteStoreProvider({
 
   const note = resolvedNotes[resolvedVisitId] ?? (activeVisit?.blank ? emptyNote() : initialNote());
   const blankVisit = Boolean(resolvedBlank[resolvedVisitId]);
+
+  useEffect(() => {
+    for (const [id, stored] of Object.entries(notesByVisit)) storeNote(id, stored);
+  }, [notesByVisit]);
 
   const activateVisit = useCallback((id: string, options?: { blank?: boolean }) => {
     setVisitId(id);

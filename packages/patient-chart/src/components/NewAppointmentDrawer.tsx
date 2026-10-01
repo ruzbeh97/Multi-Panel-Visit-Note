@@ -1,78 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import Icon from "./Icon";
 import { CASE, PATIENT, PROVIDER } from "../data/chart";
+import { loadAuthChoices, type AuthChoice } from "./notes/visitAuthorization";
 
-const PATIENT_AUTH_NUMBERS_KEY = "prior-auth:patient-auth-numbers";
 const PATIENT_AUTH_NUMBERS_EVENT = "prior-auth:patient-auth-numbers";
 const ORDER_AUTH_STATE_EVENT = "patient-chart:order-auth-state";
-const ORDER_AUTH_STORAGE_KEY = "prior-auth:order-records";
-const NOTE_ORDERS_KEY_PREFIX = "patient-chart:note-orders";
-
-function uniqueNumbers(values: string[]) {
-  return [...new Set(values.map((value) => value.trim()).filter(Boolean))];
-}
-
-function samePatient(name: string | undefined, patientName: string) {
-  return (name ?? "").trim().toLowerCase() === patientName.trim().toLowerCase();
-}
-
-function readJson(key: string): unknown {
-  try {
-    const raw = window.localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : null;
-  } catch {
-    return null;
-  }
-}
-
-function authNumbersFromSnapshot(snapshot: unknown, patientName: string): string[] {
-  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) return [];
-  const entry = Object.entries(snapshot as Record<string, unknown>).find(([name]) =>
-    samePatient(name, patientName),
-  );
-  const numbers = entry?.[1];
-  return Array.isArray(numbers)
-    ? uniqueNumbers(numbers.filter((value): value is string => typeof value === "string"))
-    : [];
-}
-
-// Order-created authorizations live on the order records, and an order that has an
-// authorization number typed into it keeps that number in its own note storage.
-function authNumbersFromOrderRecords(patientName: string): string[] {
-  const records = readJson(ORDER_AUTH_STORAGE_KEY);
-  if (!Array.isArray(records)) return [];
-  return uniqueNumbers(
-    records
-      .filter((record: { patient?: { name?: string } }) => samePatient(record.patient?.name, patientName))
-      .map((record: { authNumber?: string }) => record.authNumber ?? ""),
-  );
-}
-
-function authNumbersFromNoteOrders(): string[] {
-  const numbers: string[] = [];
-  try {
-    for (let index = 0; index < window.localStorage.length; index += 1) {
-      const key = window.localStorage.key(index);
-      if (!key || !key.startsWith(NOTE_ORDERS_KEY_PREFIX)) continue;
-      const orders = readJson(key);
-      if (!Array.isArray(orders)) continue;
-      for (const order of orders as Array<{ authNumber?: string }>) {
-        if (typeof order.authNumber === "string") numbers.push(order.authNumber);
-      }
-    }
-  } catch {
-    return uniqueNumbers(numbers);
-  }
-  return uniqueNumbers(numbers);
-}
-
-function loadPatientAuthNumbers(patientName: string): string[] {
-  return uniqueNumbers([
-    ...authNumbersFromSnapshot(readJson(PATIENT_AUTH_NUMBERS_KEY), patientName),
-    ...authNumbersFromOrderRecords(patientName),
-    ...authNumbersFromNoteOrders(),
-  ]);
-}
 
 export type NewAppointmentValues = {
   date: Date;
@@ -163,6 +95,100 @@ function monthDays(month: Date) {
   ];
 }
 
+const TIME_OPTIONS = Array.from({ length: ((20 - 6) * 60) / 15 + 1 }, (_, index) => {
+  const minutes = 6 * 60 + index * 15;
+  const hour24 = Math.floor(minutes / 60);
+  const minute = minutes % 60;
+  const hour12 = hour24 % 12 || 12;
+  const suffix = hour24 >= 12 ? "PM" : "AM";
+  return `${hour12}:${String(minute).padStart(2, "0")} ${suffix}`;
+});
+
+function timeToMinutes(value: string) {
+  const match = value.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return null;
+  const hour12 = Number(match[1]);
+  const minute = Number(match[2]);
+  const suffix = match[3].toUpperCase();
+  const hour24 = (hour12 % 12) + (suffix === "PM" ? 12 : 0);
+  return hour24 * 60 + minute;
+}
+
+function splitTimeRange(value: string) {
+  const [start = "", end = ""] = value.split(/\s*[–—-]\s*/);
+  return { start: start.trim(), end: end.trim() };
+}
+
+function joinTimeRange(start: string, end: string) {
+  if (start && end) return `${start} – ${end}`;
+  return start || end;
+}
+
+function nextTime(value: string, stepMinutes = 30) {
+  const minutes = timeToMinutes(value);
+  if (minutes == null) return "";
+  return TIME_OPTIONS.find((option) => (timeToMinutes(option) ?? 0) >= minutes + stepMinutes) ?? TIME_OPTIONS.at(-1) ?? "";
+}
+
+function TimeRangeField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { start, end } = splitTimeRange(value);
+  const endOptions = TIME_OPTIONS.filter((option) => {
+    if (!start) return true;
+    const startMinutes = timeToMinutes(start);
+    const optionMinutes = timeToMinutes(option);
+    return startMinutes == null || optionMinutes == null || optionMinutes > startMinutes;
+  });
+
+  return (
+    <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+      <span className="relative block">
+        <select
+          aria-label="Start time"
+          value={start}
+          onChange={(event) => {
+            const nextStart = event.target.value;
+            const startMinutes = timeToMinutes(nextStart);
+            const endMinutes = timeToMinutes(end);
+            const nextEnd =
+              nextStart && (endMinutes == null || (startMinutes != null && endMinutes <= startMinutes))
+                ? nextTime(nextStart)
+                : end;
+            onChange(joinTimeRange(nextStart, nextEnd));
+          }}
+          className="h-9 w-full appearance-none rounded-[3px] border border-[#e1e1e1] bg-white px-2.5 pr-7 font-body text-[11px] text-[#303030] outline-none focus:border-[#1132ee]"
+        >
+          <option value="">Start</option>
+          {TIME_OPTIONS.map((option) => (
+            <option key={option} value={option}>{option}</option>
+          ))}
+        </select>
+        <Icon name="schedule" size={14} className="pointer-events-none absolute right-2 top-2.5 text-[#777]" />
+      </span>
+      <span className="font-body text-[11px] text-[#8a8a8a]">–</span>
+      <span className="relative block">
+        <select
+          aria-label="End time"
+          value={endOptions.includes(end) ? end : ""}
+          onChange={(event) => onChange(joinTimeRange(start, event.target.value))}
+          className="h-9 w-full appearance-none rounded-[3px] border border-[#e1e1e1] bg-white px-2.5 pr-7 font-body text-[11px] text-[#303030] outline-none focus:border-[#1132ee]"
+        >
+          <option value="">End</option>
+          {endOptions.map((option) => (
+            <option key={option} value={option}>{option}</option>
+          ))}
+        </select>
+        <Icon name="schedule" size={14} className="pointer-events-none absolute right-2 top-2.5 text-[#777]" />
+      </span>
+    </div>
+  );
+}
+
 function sameDay(left: Date, right: Date) {
   return (
     left.getFullYear() === right.getFullYear() &&
@@ -185,7 +211,7 @@ export default function NewAppointmentDrawer({ onClose, onCreate }: NewAppointme
   const [syncToCase, setSyncToCase] = useState(true);
   const [primaryInsurance, setPrimaryInsurance] = useState("");
   const [preCertification, setPreCertification] = useState("");
-  const [authNumbers, setAuthNumbers] = useState<string[]>(() => loadPatientAuthNumbers(PATIENT.name));
+  const [authChoices, setAuthChoices] = useState<AuthChoice[]>(() => loadAuthChoices(PATIENT.name));
   const [secondaryInsurance, setSecondaryInsurance] = useState(false);
   const [format, setFormat] = useState("");
   const [placeOfService, setPlaceOfService] = useState("");
@@ -201,10 +227,8 @@ export default function NewAppointmentDrawer({ onClose, onCreate }: NewAppointme
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") onClose();
     }
-    function applyAuthNumbers(event?: Event) {
-      const detail = event ? (event as CustomEvent<Record<string, string[]> | undefined>).detail : null;
-      const fromEvent = detail ? authNumbersFromSnapshot(detail, PATIENT.name) : [];
-      setAuthNumbers(uniqueNumbers([...fromEvent, ...loadPatientAuthNumbers(PATIENT.name)]));
+    function applyAuthNumbers() {
+      setAuthChoices(loadAuthChoices(PATIENT.name));
     }
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener(PATIENT_AUTH_NUMBERS_EVENT, applyAuthNumbers);
@@ -223,16 +247,10 @@ export default function NewAppointmentDrawer({ onClose, onCreate }: NewAppointme
     );
   }
 
-  // Create stays inert until every starred field plus a time has a value.
-  const canCreate = Boolean(
-    provider && appointmentType && facility && caseName && primaryInsurance && time.trim(),
-  );
-
   function createAppointment() {
-    if (!canCreate) return;
     onCreate({
       date: selectedDate,
-      time: time.trim(),
+      time: time.trim() || "9:00 AM – 9:30 AM",
       provider,
       appointmentType,
       facility,
@@ -379,12 +397,7 @@ export default function NewAppointmentDrawer({ onClose, onCreate }: NewAppointme
 
           <label className="mt-1 block">
             <span className="mb-1 block font-body text-[9px] text-[#656565]">Time</span>
-            <input
-              value={time}
-              onChange={(event) => setTime(event.target.value)}
-              placeholder="hh:mm aa – hh:mm aa"
-              className="h-9 w-full rounded-[3px] border border-[#e1e1e1] bg-white px-2.5 font-body text-[11px] text-[#303030] outline-none placeholder:text-[#bdbdbd] focus:border-[#1132ee]"
-            />
+            <TimeRangeField value={time} onChange={setTime} />
           </label>
 
           <section className="mt-4">
@@ -420,20 +433,37 @@ export default function NewAppointmentDrawer({ onClose, onCreate }: NewAppointme
                   if (!value) setPreCertification("");
                 }}
               />
-              <SelectField
-                label="Pre-Certification"
-                value={preCertification}
-                placeholder={
-                  !primaryInsurance
-                    ? "Select a pre-certification"
-                    : authNumbers.length === 0
-                      ? "No authorizations for this patient"
-                      : "Select a pre-certification"
-                }
-                options={authNumbers}
-                disabled={!primaryInsurance}
-                onChange={setPreCertification}
-              />
+              <label className="min-w-0">
+                <span className="mb-1 block font-body text-[9px] leading-3 text-[#656565]">
+                  Pre-Certification
+                </span>
+                <span className="relative block">
+                  <select
+                    value={preCertification}
+                    disabled={!primaryInsurance}
+                    onChange={(event) => setPreCertification(event.target.value)}
+                    className="h-9 w-full appearance-none rounded-[3px] border border-[#e1e1e1] bg-white px-2.5 pr-7 font-body text-[11px] text-[#303030] outline-none focus:border-[#1132ee] disabled:bg-[#f7f7f7] disabled:text-[#c2c2c2]"
+                  >
+                    <option value="">
+                      {!primaryInsurance
+                        ? "Select a pre-certification"
+                        : authChoices.length === 0
+                          ? "No authorizations for this patient"
+                          : "Select a pre-certification"}
+                    </option>
+                    {authChoices.map((choice) => (
+                      <option key={choice.id} value={choice.id}>
+                        {choice.label}
+                      </option>
+                    ))}
+                  </select>
+                  <Icon
+                    name="arrow_drop_down"
+                    size={15}
+                    className="pointer-events-none absolute right-2 top-2.5 text-[#777]"
+                  />
+                </span>
+              </label>
             </div>
             <label className="mt-2 flex items-center gap-1.5 font-body text-[10px] text-[#8a8a8a]">
               <input
@@ -517,9 +547,7 @@ export default function NewAppointmentDrawer({ onClose, onCreate }: NewAppointme
             <button
               type="button"
               onClick={createAppointment}
-              disabled={!canCreate}
-              title={canCreate ? undefined : "Fill in the required fields and a time to create this appointment."}
-              className="h-7 rounded-full bg-[#1132ee] px-4 font-body text-[10px] font-medium text-white disabled:bg-[#c3c9e8]"
+              className="h-7 rounded-full bg-[#1132ee] px-4 font-body text-[10px] font-medium text-white"
             >
               Create
             </button>
