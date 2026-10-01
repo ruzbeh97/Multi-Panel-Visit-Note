@@ -355,13 +355,20 @@ function SubmitRequestButton({
   handlers: OrderAuthHandlers;
 }) {
   if (handlers.readOnly) return null;
+  const locked = request.submitted;
   return (
     <button
       type="button"
+      disabled={locked}
+      title={locked ? "This request has already been sent" : undefined}
       onClick={() => handlers.onRequestAuthorization(request.orders[0].id)}
-      className="shrink-0 rounded-full bg-[#1132ee] px-3 py-1 font-body text-[13px] font-medium text-white hover:bg-[#0e28be]"
+      className={`shrink-0 rounded-full px-3 py-1 font-body text-[13px] font-medium ${
+        locked
+          ? "cursor-not-allowed bg-[#ececec] text-[#8a8a8a]"
+          : "bg-[#1132ee] text-white hover:bg-[#0e28be]"
+      }`}
     >
-      {request.submitted ? "Update request" : "Request Authorization"}
+      Request Authorization
     </button>
   );
 }
@@ -472,7 +479,7 @@ export function AuthSelectionList({
           <RequestSummary request={request} />
           <div className="flex-1" />
           {request.submitted ? <AuthStateChip status={request.status} /> : null}
-          {additions.length > 0 && !handlers.readOnly ? (
+          {additions.length > 0 && !handlers.readOnly && !request.submitted ? (
             <button
               type="button"
               onClick={() => {
@@ -495,7 +502,7 @@ export function AuthSelectionList({
                 orders={orders}
                 handlers={handlers}
                 leading={
-                  handlers.readOnly ? undefined : (
+                  handlers.readOnly || request.submitted ? undefined : (
                     <SelectCheckbox
                       checked={selected.includes(member.id)}
                       label={`Select ${member.title}`}
@@ -504,7 +511,7 @@ export function AuthSelectionList({
                   )
                 }
                 authControl={
-                  handlers.readOnly ? undefined : (
+                  handlers.readOnly || request.submitted ? undefined : (
                     <button
                       type="button"
                       onClick={() => handlers.onRemoveFromAuthorization(member.id)}
@@ -536,7 +543,9 @@ export function AuthSelectionList({
           <button
             type="button"
             onClick={() => {
-              handlers.onGroupOrders(selected);
+              const movable = selected.filter((id) => !requestByOrderId.get(id)?.submitted);
+              if (movable.length === 0) return;
+              handlers.onGroupOrders(movable);
               setSelectedIds([]);
             }}
             className="rounded-full bg-[#1132ee] px-3 py-1 font-body text-[13px] font-medium text-white hover:bg-[#0e28be]"
@@ -547,7 +556,9 @@ export function AuthSelectionList({
             <button
               type="button"
               onClick={() => {
-                selected.forEach((id) => handlers.onGroupOrders([id]));
+                selected
+                  .filter((id) => !requestByOrderId.get(id)?.submitted)
+                  .forEach((id) => handlers.onGroupOrders([id]));
                 setSelectedIds([]);
               }}
               className="rounded-full border border-[#c4c4c4] px-3 py-1 font-body text-[13px] font-medium text-[#404040] hover:border-[#1132ee] hover:text-[#1132ee]"
@@ -578,11 +589,13 @@ function AddOrderMenu({
   candidates,
   requestOf,
   onAdd,
+  disabled = false,
 }: {
   label: string;
   candidates: PickedOrder[];
   requestOf: (orderId: string) => AuthRequestView | undefined;
   onAdd: (orderIds: string[]) => void;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -612,10 +625,16 @@ function AddOrderMenu({
     <div ref={rootRef} className="relative shrink-0">
       <button
         type="button"
-        disabled={candidates.length === 0}
+        disabled={disabled || candidates.length === 0}
         onClick={() => (open ? close() : setOpen(true))}
         aria-expanded={open}
-        title={candidates.length === 0 ? "Every order is already in this request" : label}
+        title={
+          disabled
+            ? "This request has already been sent"
+            : candidates.length === 0
+              ? "Every order is already in this request"
+              : label
+        }
         className="flex items-center gap-1 rounded-full border border-[#c4c4c4] px-3 py-1 font-body text-[13px] font-medium text-[#404040] hover:border-[#1132ee] hover:text-[#1132ee] disabled:border-[#ededed] disabled:text-[#b3b3b3] disabled:hover:border-[#ededed] disabled:hover:text-[#b3b3b3]"
       >
         <Icon name="add" size={16} />
@@ -775,15 +794,17 @@ function RequestMemberRow({
   request,
   handlers,
   dragHandleProps,
+  locked = false,
 }: {
   order: PickedOrder;
   request: AuthRequestView;
   handlers: OrderAuthHandlers;
   dragHandleProps: Record<string, unknown>;
+  locked?: boolean;
 }) {
   return (
     <div className="flex w-full items-center gap-2 px-2 py-1.5" {...dragHandleProps}>
-      {!handlers.readOnly && (
+      {!handlers.readOnly && !locked && (
         <span className="flex size-6 shrink-0 cursor-grab items-center justify-center text-[#b3b3b3]" aria-hidden>
           <Icon name="drag_indicator" size={16} />
         </span>
@@ -792,7 +813,7 @@ function RequestMemberRow({
         {order.title}
       </span>
       <DeliveryChip order={order} />
-      {!handlers.readOnly && (
+      {!handlers.readOnly && !locked && (
         <button
           type="button"
           onClick={() => handlers.onRemoveFromAuthorization(order.id)}
@@ -827,8 +848,12 @@ export function AuthBundleBoard({
     return event.dataTransfer.getData("text/plain") || dragOrderId;
   }
 
+  function isLocked(orderId: string) {
+    return Boolean(requestByOrderId.get(orderId)?.submitted);
+  }
+
   function dragProps(orderId: string) {
-    if (handlers.readOnly) return {};
+    if (handlers.readOnly || isLocked(orderId)) return {};
     return {
       draggable: true,
       onDragStart: (event: DragEvent) => {
@@ -843,10 +868,12 @@ export function AuthBundleBoard({
     };
   }
 
-  function dropProps(key: string, onReceive: (orderId: string) => void) {
-    if (handlers.readOnly) return {};
+  function dropProps(key: string, onReceive: (orderId: string) => void, accept = true) {
+    if (handlers.readOnly || !accept) return {};
     return {
       onDragOver: (event: DragEvent) => {
+        const id = draggedId(event) || dragOrderId;
+        if (!id || isLocked(id)) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = "move";
         setDropTarget(key);
@@ -855,7 +882,7 @@ export function AuthBundleBoard({
       onDrop: (event: DragEvent) => {
         event.preventDefault();
         const id = draggedId(event);
-        if (id) onReceive(id);
+        if (id && !isLocked(id)) onReceive(id);
         setDragOrderId(null);
         setDropTarget(null);
       },
@@ -885,7 +912,7 @@ export function AuthBundleBoard({
                 handlers={handlers}
                 authGrouping="hidden"
                 leading={
-                  handlers.readOnly ? undefined : (
+                  handlers.readOnly || request?.submitted ? undefined : (
                     <span
                       className="flex size-7 shrink-0 cursor-grab items-center justify-center text-[#b3b3b3]"
                       title="Drag onto an authorization request below"
@@ -926,8 +953,11 @@ export function AuthBundleBoard({
             return (
               <div
                 key={request.key}
-                {...dropProps(request.key, (orderId) =>
-                  handlers.onGroupOrders([...memberIds.filter((id) => id !== orderId), orderId]),
+                {...dropProps(
+                  request.key,
+                  (orderId) =>
+                    handlers.onGroupOrders([...memberIds.filter((id) => id !== orderId), orderId]),
+                  !request.submitted,
                 )}
                 className="flex w-full flex-col items-stretch gap-2 rounded-xl border-2 p-3 transition-colors"
                 style={{
@@ -948,7 +978,11 @@ export function AuthBundleBoard({
                   {!handlers.readOnly && (
                     <AddOrderMenu
                       label="Add order"
-                      candidates={orders.filter((entry) => !memberIds.includes(entry.id))}
+                      disabled={request.submitted}
+                      candidates={orders.filter((entry) => {
+                        if (memberIds.includes(entry.id)) return false;
+                        return !requestByOrderId.get(entry.id)?.submitted;
+                      })}
                       requestOf={requestOf}
                       onAdd={(orderIds) => handlers.onGroupOrders([...memberIds, ...orderIds])}
                     />
@@ -963,7 +997,8 @@ export function AuthBundleBoard({
                         order={member}
                         request={request}
                         handlers={handlers}
-                        dragHandleProps={dragProps(member.id)}
+                        locked={request.submitted}
+                        dragHandleProps={request.submitted ? {} : dragProps(member.id)}
                       />
                     </div>
                   ))}
@@ -971,7 +1006,7 @@ export function AuthBundleBoard({
 
                 <RequestAuthDetails request={request} handlers={handlers} />
 
-                {!handlers.readOnly && (
+                {!handlers.readOnly && !request.submitted && (
                   <span className="font-body text-[12px] leading-[16px] text-[#8a8a8a]">
                     Drop an order here to add it to this request.
                   </span>
@@ -1000,6 +1035,7 @@ export function AuthBundleBoard({
                 label="Choose an order"
                 candidates={orders.filter((entry) => {
                   const existing = requestByOrderId.get(entry.id);
+                  if (existing?.submitted) return false;
                   return !existing || existing.orders.length > 1;
                 })}
                 requestOf={requestOf}
