@@ -84,12 +84,6 @@ function codesForAuth(record: StoredAuth): string[] {
   return [...new Set(codes)];
 }
 
-function describeCode(record: StoredAuth, code: string): string {
-  const order = (record.orderCpts ?? []).find((entry) => splitCodes(entry.code).includes(code));
-  const title = order?.orderTitle?.replace(/ \([^)]+ Order\)$/, "").trim();
-  return title || code;
-}
-
 function authLabel(record: StoredAuth): string {
   const codes = codesForAuth(record);
   const codeText = codes.slice(0, 3).join(", ");
@@ -134,22 +128,6 @@ function servicesKey(visitId: string) {
 export function loadVisitServices(visitId: string): StoredService[] | null {
   const parsed = readJson(servicesKey(visitId));
   return Array.isArray(parsed) ? (parsed as StoredService[]) : null;
-}
-
-export function seedVisitServices(visitId: string, authId: string) {
-  const record = loadAuthRecords().find((entry) => entry.id === authId);
-  if (!record) return;
-  const rows: StoredService[] = codesForAuth(record).map((code) => ({
-    id: `svc-auth-${visitId}-${code}`,
-    kind: /^J/i.test(code) ? "hcpcs" : "procedure",
-    code,
-    description: describeCode(record, code),
-    modifier: "",
-    icd10: [""],
-    units: "",
-    bookmarked: false,
-  }));
-  writeJson(servicesKey(visitId), rows);
 }
 
 function unitsFor(rows: Array<{ code?: string; units?: string }>, codes: Set<string>) {

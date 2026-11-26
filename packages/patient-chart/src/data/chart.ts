@@ -1,4 +1,4 @@
-// Synthetic demo chart: a 28-year-old recreational soccer player followed at
+// Synthetic demo chart: a 40-year-old recreational soccer player followed at
 // Hale Orthopedics 14 weeks after a right ACL reconstruction. No real patient
 // data appears anywhere in this file.
 
@@ -6,8 +6,8 @@ export const PATIENT = {
   name: "Jordan Reyes",
   initial: "J",
   mrn: "004821735",
-  dob: "03/14/1998",
-  age: "28",
+  dob: "01/14/1986",
+  age: "40",
   gender: "M",
   insurance: "Priority Health",
 };

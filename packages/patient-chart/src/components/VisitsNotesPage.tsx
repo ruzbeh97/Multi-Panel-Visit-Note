@@ -1,7 +1,7 @@
 import { useState } from "react";
 import Icon from "./Icon";
 import NewAppointmentDrawer, { type NewAppointmentValues } from "./NewAppointmentDrawer";
-import { linkVisitAuthorization, seedVisitServices } from "./notes/visitAuthorization";
+import { linkVisitAuthorization } from "./notes/visitAuthorization";
 import { ENCOUNTERS, PATIENT, type Encounter } from "../data/chart";
 
 type VisitsNotesPageProps = {
@@ -135,7 +135,6 @@ export default function VisitsNotesPage({
     const id = `booked-visit-${Date.now()}`;
     if (values.preCertification) {
       linkVisitAuthorization(id, values.preCertification, "Scheduled");
-      seedVisitServices(id, values.preCertification);
     }
     const row: VisitRow = {
       id,

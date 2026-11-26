@@ -534,8 +534,13 @@ function ServiceLine({
   );
 }
 
+function isAutoSeededServiceList(rows: Array<{ id: string }>) {
+  return rows.length > 0 && rows.every((row) => row.id.startsWith("svc-auth-"));
+}
+
 function servicesForVisit(visitId: string, blankVisit: boolean): ServiceRow[] {
   const stored = loadVisitServices(visitId);
+  if (stored && isAutoSeededServiceList(stored)) return [];
   if (stored) return stored;
   return blankVisit ? [] : INITIAL_SERVICES;
 }
@@ -546,6 +551,15 @@ export default function ServicesSection() {
   const snippetEffects = useOptionalSnippetEffects();
   const [open, setOpen] = useState(true);
   const [services, setServices] = useState<ServiceRow[]>(() => servicesForVisit(visitId, blankVisit));
+
+  // Booked visits used to copy the pre-certification CPT codes into billing. Drop those rows.
+  useEffect(() => {
+    if (readOnly || !blankVisit) return;
+    const stored = loadVisitServices(visitId);
+    if (!stored || !isAutoSeededServiceList(stored)) return;
+    syncVisitServiceUnits(visitId, []);
+    setServices([]);
+  }, [blankVisit, readOnly, visitId]);
 
   const commitServices = (update: ServiceRow[] | ((current: ServiceRow[]) => ServiceRow[])) => {
     setServices((current) => {

@@ -585,7 +585,7 @@ const DOCS: Record<string, AttachmentDoc> = {
         title: "HISTORY",
         body: (
           <p>
-            28-year-old man scheduled for right ACL reconstruction on {CASE.surgeryDate} after a noncontact pivoting
+            40-year-old man scheduled for right ACL reconstruction on {CASE.surgeryDate} after a noncontact pivoting
             injury on {CASE.dateOfInjury}. MRI confirmed a complete ACL tear with a posterior horn medial meniscus
             tear. No cardiopulmonary history, no prior anesthesia, and no bleeding disorder. Naproxen was discontinued
             at the surgical consult.
