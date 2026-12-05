@@ -78,6 +78,9 @@ export default function PatientChartPage({
   const internalAssistantOpen = false;
   const [panelWidth, setPanelWidth] = useState(SIDE_PANEL_MIN_WIDTH);
   const [openedPastNoteId, setOpenedPastNoteId] = useState<string | null>(null);
+  const [pastNoteSelection, setPastNoteSelection] = useState<string | null>(null);
+  const [timelineScroll, setTimelineScroll] = useState<number | null>(null);
+  const [returnToTimeline, setReturnToTimeline] = useState(false);
   const [activeTab, setActiveTab] = useState("Visits & Notes");
   const [currentVisitOpen, setCurrentVisitOpen] = useState(false);
   const [blankVisitId, setBlankVisitId] = useState<string | null>(null);
@@ -144,7 +147,19 @@ export default function PatientChartPage({
   const panelContent = (
     <>
       {activePanel === PAST_NOTE_ICON && (
-        <PastNotePanel onClose={closePanel} onOpenVisit={openPastVisit} />
+        <PastNotePanel
+          onClose={closePanel}
+          onOpenVisit={openPastVisit}
+          selectedNoteId={pastNoteSelection}
+          onBackToTimeline={
+            returnToTimeline
+              ? () => {
+                  setReturnToTimeline(false);
+                  setActivePanel(TIMELINE_ICON);
+                }
+              : undefined
+          }
+        />
       )}
       {activePanel === ATTACHMENTS_ICON && (
         <AttachmentsPanel onClose={closePanel} />
@@ -166,7 +181,17 @@ export default function PatientChartPage({
         <PatientActivityPanel onClose={closePanel} />
       )}
       {activePanel === TIMELINE_ICON && (
-        <ChartTimelinePanel onClose={closePanel} />
+        <ChartTimelinePanel
+          onClose={closePanel}
+          initialScrollTop={timelineScroll}
+          onOpenVisitNote={(noteId, scrollTop) => {
+            setPastNoteSelection(noteId);
+            setTimelineScroll(scrollTop);
+            setReturnToTimeline(true);
+            setOpenedPastNoteId(null);
+            setActivePanel(PAST_NOTE_ICON);
+          }}
+        />
       )}
     </>
   );

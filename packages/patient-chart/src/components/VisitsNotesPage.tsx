@@ -205,7 +205,7 @@ export default function VisitsNotesPage({
         </div>
       </div>
 
-      <div className="scrollbar-thin min-h-0 min-w-0 flex-1 overflow-auto px-3">
+      <div className="scrollbar-thin min-h-0 min-w-0 flex-1 overflow-auto pl-3">
         <table className="w-full min-w-[1480px] border-collapse">
           <thead className="sticky top-0 z-20">
             <tr className="h-9 border-y border-[#e6e6e6] bg-[#f1f2f2] text-left">

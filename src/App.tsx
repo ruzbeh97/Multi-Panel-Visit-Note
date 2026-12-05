@@ -1,12 +1,18 @@
 import { useState } from "react";
 import { PatientChartPage } from "@visit-note/patient-chart";
+import LandingPage from "./components/LandingPage";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 
 function App() {
+  const [showLanding, setShowLanding] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [railOutside, setRailOutside] = useState(false);
+
+  if (showLanding) {
+    return <LandingPage onEnter={() => setShowLanding(false)} />;
+  }
 
   return (
     <div className="flex h-screen w-full items-start justify-center border border-black/10 bg-[#f1f3fe] p-0">

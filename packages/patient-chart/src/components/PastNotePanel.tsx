@@ -59,10 +59,17 @@ function CarrySectionRow({
 type PastNotePanelProps = {
   onClose: () => void;
   onOpenVisit?: (noteId: string) => void;
+  selectedNoteId?: string | null;
+  onBackToTimeline?: () => void;
 };
 
-export default function PastNotePanel({ onClose, onOpenVisit }: PastNotePanelProps) {
-  const [selectedId, setSelectedId] = useState(PAST_NOTES[0].id);
+export default function PastNotePanel({
+  onClose,
+  onOpenVisit,
+  selectedNoteId,
+  onBackToTimeline,
+}: PastNotePanelProps) {
+  const [selectedId, setSelectedId] = useState(selectedNoteId ?? PAST_NOTES[0].id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [carryOpen, setCarryOpen] = useState(false);
   const [selectedSections, setSelectedSections] = useState<string[]>(
@@ -77,6 +84,10 @@ export default function PastNotePanel({ onClose, onOpenVisit }: PastNotePanelPro
   const viewingCurrentVisit = selected.id === CURRENT_VISIT_NOTE_ID;
   const sectionChoices = CARRY_FORWARD_SECTIONS.filter((section) => section.label !== "Entire note");
   const allSectionsSelected = sectionChoices.every((section) => selectedSections.includes(section.label));
+
+  useEffect(() => {
+    if (selectedNoteId) setSelectedId(selectedNoteId);
+  }, [selectedNoteId]);
 
   useEffect(() => {
     if (!menuOpen && !carryOpen) return;
@@ -123,7 +134,19 @@ export default function PastNotePanel({ onClose, onOpenVisit }: PastNotePanelPro
         <div className="flex w-full items-center px-4 pt-5">
           <div className="w-[33px] shrink-0" aria-hidden />
           <div className="ml-4 min-w-0 flex-1">
-            <PanelTitle title="Past Notes" onClose={onClose} />
+            <PanelTitle title="Past Notes" onClose={onClose}>
+              {onBackToTimeline ? (
+                <button
+                  type="button"
+                  onClick={onBackToTimeline}
+                  aria-label="Back to care timeline"
+                  title="Back to care timeline"
+                  className="flex size-7 shrink-0 items-center justify-center rounded-md hover:bg-black/5"
+                >
+                  <Icon name="arrow_back" size={20} className="text-[#1a1a1a]" />
+                </button>
+              ) : null}
+            </PanelTitle>
           </div>
         </div>
         <div className="flex w-full items-center px-4 pt-3">

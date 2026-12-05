@@ -3,6 +3,7 @@ import {
   ALLERGIES,
   CASE,
   ENCOUNTERS,
+  HEALTH_GORILLA_LABS,
   MEDICATIONS,
   PAST_ORDERS,
   PATIENT,
@@ -10,6 +11,9 @@ import {
   PROVIDER,
   REFERRING_PROVIDER,
   ASSOCIATE_PROVIDER,
+  DIAGNOSIS_CODES,
+  analyteFlag,
+  type HealthGorillaLabResult,
 } from "../../data/chart";
 
 // Rendered at 2x the on-screen page size and scaled down by the viewer, so a
@@ -1649,6 +1653,80 @@ function prescriptionPage(item: TimelineEntry, visit: TimelineVisit): Attachment
   };
 }
 
+export function visitNoteFileName(visit: { title: string; date: string }) {
+  const slug = visit.title.replace(/[^a-z0-9]+/gi, "_").replace(/^_+|_+$/g, "");
+  return `Visit_Note_${slug}_${visit.date.replaceAll("/", "")}.pdf`;
+}
+
+function visitNotePage(
+  visit: {
+    title: string;
+    date: string;
+    time: string;
+    caseName: string;
+    visitType: string;
+    provider: string;
+    codes: string[];
+  },
+  visitNumber: number,
+): AttachmentDoc {
+  const diagnosis = visit.codes
+    .map((code) => {
+      const known = DIAGNOSIS_CODES[code];
+      return known ? `${code} - ${known.description}` : code;
+    })
+    .join("; ");
+
+  return {
+    idLabel: "Document ID",
+    idValue: documentNumber("NOTE", visit.date),
+    date: visit.date,
+    title: "Visit Note",
+    subtitle: visit.title,
+    brand: "Hale Orthopedics",
+    brandSub: "Visit Note",
+    brandInitials: "HO",
+    infoLeft: [
+      ["Patient Name", PATIENT.name],
+      ["Date of Birth", PATIENT.dob],
+      ["Rendering Provider", visit.provider],
+      ["Referring Provider", REFERRING_PROVIDER],
+    ],
+    infoRight: [
+      ["Visit #", String(visitNumber)],
+      ["Date of Visit", visit.date],
+      ["Visit Type", visit.visitType],
+      ["Diagnosis Code", diagnosis || "Not recorded"],
+    ],
+    sections: [
+      {
+        title: "PLAN",
+        body: (
+          <p>
+            <span className="font-bold">Patient Instructions: </span>
+            This {visit.visitType.toLowerCase()} visit ({visit.title}) was completed at Hale Orthopedics on {visit.date}.
+            Continue the home program reviewed today, take medications only as directed, and contact the clinic for new
+            swelling, fever, or a change in pain. Follow-up remains with {visit.provider}.
+          </p>
+        ),
+      },
+    ],
+    callout: {
+      title: "PLAN OF CARE",
+      tone: "blue",
+      body: (
+        <p className="mt-2">
+          Please review this visit note and plan of care. Contact {visit.provider} with any questions about the
+          assessment or the instructions above.
+        </p>
+      ),
+    },
+    signedBy: visit.provider,
+    signedRole: visit.provider === PROVIDER.short ? PROVIDER.license : "Rendering provider",
+    signedAt: `Signed ${visit.date} ${visit.time}`,
+  };
+}
+
 for (const visit of ENCOUNTERS) {
   for (const item of visit.items) {
     if (item.type === "order") {
@@ -1658,6 +1736,11 @@ for (const visit of ENCOUNTERS) {
     }
   }
 }
+
+const notedVisits = [...ENCOUNTERS].filter((visit) => visit.visitType !== "Surgery").reverse();
+notedVisits.forEach((visit, index) => {
+  DOCS[visitNoteFileName(visit)] = visitNotePage(visit, index + 1);
+});
 
 // Past orders store their creation stamp as "MM-DD-YYYY h:mm AM".
 function orderDate(created: string) {
@@ -1678,6 +1761,133 @@ for (const order of PAST_ORDERS) {
     { title: order.title, detail: order.recipient, date: orderDate(order.created) },
     { caseName: CASE.name, visitType: order.orderSet, provider: REFERRING_PROVIDER },
   );
+}
+
+function healthGorillaRequest(lab: HealthGorillaLabResult): AttachmentDoc {
+  const date = lab.created.split(" ")[0];
+
+  return {
+    idLabel: "Requisition ID",
+    idValue: documentNumber("REQ", date),
+    date,
+    title: "REQUEST GROUP",
+    subtitle: lab.panelName,
+    brand: "Health Gorilla",
+    brandSub: "Secure Clinical Network",
+    brandInitials: "HG",
+    infoLeft: [
+      ["Patient Name", PATIENT.name],
+      ["Date of Birth", PATIENT.dob],
+      ["MRN", PATIENT.mrn],
+      ["Insurance", PATIENT.insurance],
+    ],
+    infoRight: [
+      ["Order Date", date],
+      ["Ordering Provider", lab.orderingProvider],
+      ["Facility", lab.facility],
+      ["Priority", lab.priority],
+    ],
+    sections: [
+      {
+        title: "TESTS REQUESTED",
+        body: (
+          <>
+            <InfoRow label="Profiles / Tests:" value={lab.labsOrdered} />
+            <InfoRow label="Performing Lab:" value={lab.performingLab} />
+            <InfoRow label="Specimen Collected:" value={lab.specimenCollected} />
+          </>
+        ),
+      },
+      {
+        title: "BILLING",
+        body: <InfoRow label="Billed To:" value={lab.billedTo} />,
+      },
+    ],
+    callout: {
+      title: "ORDER STATUS",
+      tone: "blue",
+      body: (
+        <p className="mt-2">
+          {lab.status} as of {lab.updated}. Results route back to the ordering provider and are filed to the patient
+          chart automatically.
+        </p>
+      ),
+    },
+    signedBy: lab.orderingProvider,
+    signedRole: "Ordering provider",
+    signedAt: `Electronically signed ${lab.created}`,
+  };
+}
+
+function healthGorillaReport(lab: HealthGorillaLabResult): AttachmentDoc {
+  const date = lab.collected.split(" ")[0];
+
+  return {
+    idLabel: "Accession",
+    idValue: documentNumber("ACC", date),
+    date,
+    title: "DIAGNOSTIC REPORT",
+    subtitle: lab.panelName,
+    brand: "Health Gorilla",
+    brandSub: "Lab Result Report",
+    brandInitials: "HG",
+    infoLeft: [
+      ["Patient Name", PATIENT.name],
+      ["Date of Birth", PATIENT.dob],
+      ["Gender / Age", `${PATIENT.gender === "M" ? "Male" : "Female"} / ${PATIENT.age}`],
+      ["MRN", PATIENT.mrn],
+    ],
+    infoRight: [
+      ["Status", "Final"],
+      ["Collected", lab.collected],
+      ["Reported", lab.updated],
+      ["Performing Lab", lab.performingLab],
+    ],
+    sections: [
+      {
+        title: "RESULTS",
+        body: (
+          <table className="w-full border-collapse text-left text-[11px]">
+            <thead>
+              <tr className="border-b border-[#c9c9c9] text-[#555555]">
+                <th className="py-1.5 font-bold">Test</th>
+                <th className="font-bold">Result</th>
+                <th className="font-bold">Flag</th>
+                <th className="font-bold">Reference Range</th>
+                <th className="font-bold">Units</th>
+              </tr>
+            </thead>
+            <tbody>
+              {lab.analytes.map((analyte) => {
+                const flag = analyteFlag(analyte);
+                return (
+                  <tr key={analyte.name} className="border-b border-[#ececec]">
+                    <td className="py-1.5">{analyte.name}</td>
+                    <td className={flag ? "font-bold text-[#c2374a]" : ""}>{analyte.value}</td>
+                    <td className="font-bold text-[#c2374a]">{flag ?? ""}</td>
+                    <td>
+                      {analyte.low} - {analyte.high}
+                    </td>
+                    <td>{analyte.unit}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ),
+      },
+    ],
+    signedBy: lab.orderingProvider,
+    signedRole: "Ordering provider",
+    signedAt: `Final ${lab.updated}`,
+  };
+}
+
+// Health Gorilla lab orders have two PDFs each: the request group that was sent
+// to the lab, and the diagnostic report that came back.
+for (const lab of HEALTH_GORILLA_LABS) {
+  DOCS[lab.requestFile] = healthGorillaRequest(lab);
+  if (lab.reportFile) DOCS[lab.reportFile] = healthGorillaReport(lab);
 }
 
 export default function AttachmentDocument({ fileName }: { fileName: string }) {

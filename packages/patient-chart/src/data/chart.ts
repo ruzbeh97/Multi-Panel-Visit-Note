@@ -1244,6 +1244,34 @@ export type OutsideVisitActivity = {
   item: EncounterItem;
 };
 
+export type CareNote = {
+  id: string;
+  date: string;
+  time: string;
+  provider: string;
+  subject: string;
+  caseName: string;
+  body: string;
+  author: string;
+  addedAt: string;
+  assignee: string;
+};
+
+export const CARE_NOTES: CareNote[] = [
+  {
+    id: "care-note-records",
+    date: "08/06/2026",
+    time: "10:15am",
+    provider: CLINIC_ASSISTANT,
+    subject: "Records request",
+    caseName: CASE.name,
+    body: "The patient called to cancel today's visit and asked for a copy of the knee records to be sent to Northside Physical Therapy. The facility's address and phone number were left with the front desk.",
+    author: CLINIC_ASSISTANT,
+    addedAt: "Aug 6, 2026 10:15 AM",
+    assignee: ASSOCIATE_PROVIDER,
+  },
+];
+
 export const OUTSIDE_VISIT_ACTIVITY: OutsideVisitActivity[] = [
   {
     provider: "Patient",
@@ -1293,6 +1321,48 @@ export const OUTSIDE_VISIT_ACTIVITY: OutsideVisitActivity[] = [
       icon: "science",
       tone: "blue",
       orderSet: "Pre-Activity Labs",
+    },
+  },
+  {
+    provider: ASSOCIATE_PROVIDER,
+    time: "9:40am",
+    item: {
+      type: "order",
+      title: "Lipid panel",
+      detail: "Athelas Core Lab",
+      date: "07/08/2026",
+      time: "9:40 AM",
+      icon: "science",
+      tone: "blue",
+      orderSet: "Health Gorilla Labs",
+    },
+  },
+  {
+    provider: PROVIDER.short,
+    time: "11:05am",
+    item: {
+      type: "order",
+      title: "Hemoglobin A1c",
+      detail: "Athelas Core Lab",
+      date: "06/10/2026",
+      time: "11:05 AM",
+      icon: "science",
+      tone: "blue",
+      orderSet: "Health Gorilla Labs",
+    },
+  },
+  {
+    provider: PROVIDER.short,
+    time: "2:45pm",
+    item: {
+      type: "order",
+      title: "Vitamin D, 25-hydroxy",
+      detail: "Athelas Core Lab",
+      date: "04/22/2026",
+      time: "2:45 PM",
+      icon: "science",
+      tone: "blue",
+      orderSet: "Health Gorilla Labs",
     },
   },
 ];
@@ -1358,12 +1428,12 @@ export const VISIT_NOTE_OPTIONS = ENCOUNTERS.filter((visit) => visit.visitType !
 }));
 
 // Categories shown in the Orders panel summary and group headers.
-export const ORDER_CATEGORIES = ["Imaging", "Procedures", "Referrals", "Labs", "DME"] as const;
+export const ORDER_CATEGORIES = ["Imaging", "Procedures", "Referrals", "Health Gorilla Labs", "DME"] as const;
 export type OrderCategory = (typeof ORDER_CATEGORIES)[number];
 
 function orderCategory(item: OrderItem): OrderCategory {
   if (item.icon === "radiology" || /MRI|Radiologic|x-?ray/i.test(item.title)) return "Imaging";
-  if (item.icon === "science" || /laborator|lab panel|blood/i.test(item.title)) return "Labs";
+  if (item.icon === "science" || /laborator|lab panel|blood/i.test(item.title)) return "Health Gorilla Labs";
   if (
     item.icon === "personal_injury" ||
     /brace|orthosis|crutches|DME|CPM|passive motion|immobilizer/i.test(item.title)
@@ -1378,16 +1448,181 @@ export const ORDER_CATEGORY_LABELS: Record<OrderCategory, string> = {
   Imaging: "Imaging",
   Procedures: "Procedures & Injections",
   Referrals: "Referrals",
-  Labs: "Labs",
+  "Health Gorilla Labs": "Health Gorilla Labs",
   DME: "DME",
 };
+
+export type LabAnalyte = {
+  name: string;
+  value: number;
+  unit: string;
+  low: number;
+  high: number;
+};
+
+export type HealthGorillaLabResult = {
+  title: string;
+  vendor: string;
+  status: string;
+  labsOrdered: string;
+  panelName: string;
+  orderingProvider: string;
+  performingLab: string;
+  facility: string;
+  priority: string;
+  billedTo: string;
+  specimenCollected: string;
+  collected: string;
+  created: string;
+  updated: string;
+  requestFile: string;
+  reportFile: string | null;
+  analytes: LabAnalyte[];
+};
+
+/** "H" or "L" when a result falls outside its reference range, otherwise null. */
+export function analyteFlag(analyte: LabAnalyte): "H" | "L" | null {
+  if (analyte.value > analyte.high) return "H";
+  if (analyte.value < analyte.low) return "L";
+  return null;
+}
+
+// Result ranges shown inline for Health Gorilla lab orders. Values are synthetic
+// and belong to the demo chart, not to any outside document.
+export const HEALTH_GORILLA_LABS: HealthGorillaLabResult[] = [
+  {
+    title: "CBC with automated differential",
+    vendor: "Healthgorilla",
+    status: "Completed",
+    labsOrdered: "CBC (W/H, RBC, INDICES, WBC, PLT), Clinical PDF Report",
+    panelName: "CBC (W/H, RBC, INDICES, WBC, PLT)",
+    orderingProvider: PROVIDER.display,
+    performingLab: "Athelas Core Lab",
+    facility: "Hale Orthopedics",
+    priority: "ROUTINE",
+    billedTo: "Patient",
+    specimenCollected: "Yes",
+    collected: "08/04/2026 2:30 PM",
+    created: "08/04/2026 2:18 PM",
+    updated: "08/04/2026 4:10 PM",
+    requestFile: "Request_Group_CBC_08042026.pdf",
+    reportFile: "Diagnostic_Report_CBC_08042026.pdf",
+    analytes: [
+      { name: "White blood cell count", value: 4.6, unit: "Thousand/uL", low: 3.8, high: 10.8 },
+      { name: "Red blood cell count", value: 4.2, unit: "Million/uL", low: 3.8, high: 5.1 },
+      { name: "Hemoglobin", value: 14.8, unit: "g/dL", low: 11.7, high: 15.5 },
+      { name: "Hematocrit", value: 45, unit: "%", low: 35, high: 45 },
+      { name: "MCV", value: 98, unit: "fL", low: 80, high: 100 },
+      { name: "MCH", value: 44, unit: "pg", low: 27, high: 33 },
+      { name: "MCHC", value: 36, unit: "g/dL", low: 32, high: 36 },
+      { name: "RDW", value: 15, unit: "%", low: 11, high: 15 },
+      { name: "Platelet count", value: 196, unit: "Thousand/uL", low: 140, high: 400 },
+      { name: "MPV", value: 7.5, unit: "fL", low: 7.5, high: 12.5 },
+    ],
+  },
+  {
+    title: "Pre-operative laboratory panel",
+    vendor: "Healthgorilla",
+    status: "Completed",
+    labsOrdered: "Basic metabolic panel, Clinical PDF Report",
+    panelName: "Basic metabolic panel",
+    orderingProvider: ASSOCIATE_PROVIDER,
+    performingLab: "Athelas Core Lab",
+    facility: "Hale Orthopedics",
+    priority: "ROUTINE",
+    billedTo: "Patient",
+    specimenCollected: "Yes",
+    collected: "05/04/2026 8:50 AM",
+    created: "05/04/2026 8:50 AM",
+    updated: "05/04/2026 11:20 AM",
+    requestFile: "Request_Group_PreOp_Labs_05042026.pdf",
+    reportFile: "Diagnostic_Report_PreOp_Labs_05042026.pdf",
+    analytes: [
+      { name: "Sodium", value: 139, unit: "mmol/L", low: 136, high: 145 },
+      { name: "Potassium", value: 4.1, unit: "mmol/L", low: 3.5, high: 5.1 },
+      { name: "Chloride", value: 102, unit: "mmol/L", low: 98, high: 107 },
+      { name: "Carbon dioxide", value: 25, unit: "mmol/L", low: 22, high: 29 },
+      { name: "Glucose", value: 108, unit: "mg/dL", low: 70, high: 99 },
+      { name: "Creatinine", value: 0.9, unit: "mg/dL", low: 0.6, high: 1.2 },
+      { name: "BUN", value: 14, unit: "mg/dL", low: 7, high: 20 },
+      { name: "Calcium", value: 9.4, unit: "mg/dL", low: 8.6, high: 10.2 },
+    ],
+  },
+  {
+    title: "Lipid panel",
+    vendor: "Healthgorilla",
+    status: "Completed",
+    labsOrdered: "Lipid panel, Clinical PDF Report",
+    panelName: "Lipid panel",
+    orderingProvider: ASSOCIATE_PROVIDER,
+    performingLab: "Athelas Core Lab",
+    facility: "Hale Orthopedics",
+    priority: "ROUTINE",
+    billedTo: "Patient",
+    specimenCollected: "Yes",
+    collected: "07/08/2026 9:55 AM",
+    created: "07/08/2026 9:40 AM",
+    updated: "07/08/2026 2:15 PM",
+    requestFile: "Request_Group_Lipid_Panel_07082026.pdf",
+    reportFile: "Diagnostic_Report_Lipid_Panel_07082026.pdf",
+    analytes: [
+      { name: "Total cholesterol", value: 214, unit: "mg/dL", low: 125, high: 200 },
+      { name: "HDL cholesterol", value: 52, unit: "mg/dL", low: 40, high: 80 },
+      { name: "LDL cholesterol", value: 148, unit: "mg/dL", low: 50, high: 129 },
+      { name: "Triglycerides", value: 132, unit: "mg/dL", low: 40, high: 149 },
+    ],
+  },
+  {
+    title: "Hemoglobin A1c",
+    vendor: "Healthgorilla",
+    status: "Completed",
+    labsOrdered: "Hemoglobin A1c, Clinical PDF Report",
+    panelName: "Hemoglobin A1c",
+    orderingProvider: PROVIDER.display,
+    performingLab: "Athelas Core Lab",
+    facility: "Hale Orthopedics",
+    priority: "ROUTINE",
+    billedTo: "Patient",
+    specimenCollected: "Yes",
+    collected: "06/10/2026 11:20 AM",
+    created: "06/10/2026 11:05 AM",
+    updated: "06/10/2026 3:40 PM",
+    requestFile: "Request_Group_Hemoglobin_A1c_06102026.pdf",
+    reportFile: "Diagnostic_Report_Hemoglobin_A1c_06102026.pdf",
+    analytes: [{ name: "Hemoglobin A1c", value: 5.4, unit: "%", low: 4, high: 5.6 }],
+  },
+  {
+    title: "Vitamin D, 25-hydroxy",
+    vendor: "Healthgorilla",
+    status: "In Progress",
+    labsOrdered: "Vitamin D, 25-hydroxy",
+    panelName: "Vitamin D, 25-hydroxy",
+    orderingProvider: PROVIDER.display,
+    performingLab: "Athelas Core Lab",
+    facility: "Hale Orthopedics",
+    priority: "ROUTINE",
+    billedTo: "Patient",
+    specimenCollected: "Yes",
+    collected: "04/22/2026 3:10 PM",
+    created: "04/22/2026 2:45 PM",
+    updated: "04/22/2026 3:10 PM",
+    requestFile: "Request_Group_Vitamin_D_04222026.pdf",
+    reportFile: null,
+    analytes: [],
+  },
+];
+
+export function healthGorillaLab(title: string) {
+  return HEALTH_GORILLA_LABS.find((lab) => lab.title === title);
+}
 
 export const PAST_ORDERS = ALL_CHART_ITEMS.filter(isOrderItem)
   .map((item) => ({
     title: item.title,
     icon: item.icon,
     tone: item.tone,
-    status: "Submitted",
+    // Health Gorilla labs carry their own lab status; other orders were submitted.
+    status: healthGorillaLab(item.title)?.status ?? "Submitted",
     orderSet: item.orderSet,
     created: `${item.date.replaceAll("/", "-")} ${item.time}`,
     recipient: item.detail,

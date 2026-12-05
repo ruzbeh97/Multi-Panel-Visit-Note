@@ -1,9 +1,12 @@
 import { useState, type ReactNode } from "react";
 import Icon from "./Icon";
 import { PanelSearchField, PanelTitle, StickyPanelHeader } from "./chartPanelUi";
+import HealthGorillaLabView from "./HealthGorillaLabView";
 import PdfViewer from "./pdf/PdfViewer";
 import { pastOrderDocKey } from "./pdf/AttachmentDocument";
 import {
+  analyteFlag,
+  healthGorillaLab,
   ORDER_CATEGORIES,
   ORDER_CATEGORY_LABELS,
   PAST_ORDERS,
@@ -16,6 +19,13 @@ const ICON_TONES = {
 };
 
 type PastOrder = (typeof PAST_ORDERS)[number];
+
+const STATUS_STYLES: Record<string, { surface: string; tone: string; icon: string }> = {
+  Submitted: { surface: "bg-[rgba(79,176,115,0.12)]", tone: "text-[#4fb073]", icon: "check" },
+  Completed: { surface: "bg-[rgba(79,176,115,0.12)]", tone: "text-[#4fb073]", icon: "check" },
+  "In Progress": { surface: "bg-[rgba(255,173,51,0.14)]", tone: "text-[#c98a1b]", icon: "schedule" },
+  Cancelled: { surface: "bg-[rgba(102,102,102,0.12)]", tone: "text-[#666666]", icon: "cancel" },
+};
 
 function RailGroup({
   label,
@@ -48,6 +58,9 @@ function RailGroup({
 
 function OrderRow({ order }: { order: PastOrder }) {
   const [open, setOpen] = useState(false);
+  const healthGorilla = order.category === "Health Gorilla Labs";
+  const lab = healthGorilla ? healthGorillaLab(order.title) : undefined;
+  const hasAbnormal = lab?.analytes.some((analyte) => analyteFlag(analyte) !== null) ?? false;
 
   return (
     <div className="flex w-full items-stretch gap-[10px]">
@@ -67,24 +80,57 @@ function OrderRow({ order }: { order: PastOrder }) {
             className={`flex size-7 shrink-0 items-center justify-center rounded-full ${
               open ? "bg-[rgba(17,50,238,0.08)]" : "hover:bg-black/5"
             }`}
-            aria-label={`${open ? "Hide" : "Open"} the ${order.title} order as a PDF`}
+            aria-label={
+              healthGorilla
+                ? `${open ? "Hide" : "View"} ${order.title} results`
+                : `${open ? "Hide" : "Open"} the ${order.title} order as a PDF`
+            }
           >
-            <Icon name="picture_as_pdf" size={20} className={open ? "text-[#1132ee]" : "text-[#1a1a1a]"} />
+            <Icon
+              name={healthGorilla ? "visibility" : "picture_as_pdf"}
+              size={20}
+              className={open ? "text-[#1132ee]" : "text-[#1a1a1a]"}
+            />
           </button>
         </div>
 
         <p className="w-full pt-2 font-body text-[14px] leading-[22px] text-[#666666]">
-          {order.orderSet} - Created on {order.created} | {order.recipient}
+          {lab ? (
+            <>
+              {order.created.split(" ")[0]} | {lab.orderingProvider}
+            </>
+          ) : (
+            <>
+              {order.orderSet} - Created on {order.created} | {order.recipient}
+            </>
+          )}
         </p>
 
-        <div className="flex items-center pt-2">
-          <span className="flex items-center gap-1 rounded-full bg-[rgba(79,176,115,0.12)] py-[5px] pl-2 pr-[14px] font-body text-[12px] font-medium leading-[18px] text-[#0f0f0f]">
-            <Icon name="check" size={16} className="text-[#4fb073]" />
-            {order.status}
-          </span>
+        <div className="flex items-center gap-2 pt-2">
+          {(() => {
+            const style = STATUS_STYLES[order.status] ?? STATUS_STYLES.Submitted;
+            return (
+              <span
+                className={`flex items-center gap-1 rounded-full py-[5px] pl-2 pr-[14px] font-body text-[12px] font-medium leading-[18px] text-[#0f0f0f] ${style.surface}`}
+              >
+                <Icon name={style.icon} size={16} className={style.tone} />
+                {order.status}
+              </span>
+            );
+          })()}
+          {order.status === "Completed" && hasAbnormal && (
+            <span className="flex items-center rounded-full bg-[#fdecee] py-[5px] px-[14px] font-body text-[12px] font-medium leading-[18px] text-[#c2374a]">
+              Abnormal
+            </span>
+          )}
         </div>
 
-        {open && <PdfViewer fileName={pastOrderDocKey(order)} />}
+        {open &&
+          (healthGorilla ? (
+            <HealthGorillaLabView title={order.title} />
+          ) : (
+            <PdfViewer fileName={pastOrderDocKey(order)} />
+          ))}
       </div>
     </div>
   );
@@ -97,7 +143,7 @@ export default function OrdersPanel({ onClose }: { onClose: () => void }) {
   const search = query.trim().toLowerCase();
   const orders = PAST_ORDERS.filter((order) =>
     search
-      ? [order.title, order.orderSet, order.created, order.recipient, order.status].some((field) =>
+      ? [order.title, order.orderSet, order.created, order.recipient, order.status, order.category].some((field) =>
           field.toLowerCase().includes(search),
         )
       : true,
